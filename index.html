@@ -136,8 +136,15 @@
         </div>
       </div>
 
-      <!-- Right Controls: Account + Bluetooth + Help -->
+      <!-- Right Controls: Web Orders + Account + Bluetooth + Help -->
       <div class="flex items-center gap-1.5 shrink-0">
+        <!-- NEW: Dedicated Website Orders Icon Button -->
+        <button id="open-web-orders-btn" type="button" title="Website Orders (Check, Edit & Bill)" class="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-gradient-to-r from-cyan-500/25 to-emerald-500/25 hover:from-cyan-500/40 hover:to-emerald-500/40 border border-cyan-400/50 text-cyan-100 font-extrabold text-xs sm:text-sm transition-all active:scale-95">
+          <i data-lucide="globe" class="w-4 h-4 text-cyan-300 shrink-0"></i>
+          <span class="hidden sm:inline whitespace-nowrap">Web Orders</span>
+          <span id="web-orders-badge" class="hidden min-w-[20px] h-5 px-1 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black flex items-center justify-center animate-pulse">0</span>
+        </button>
+
         <!-- Mobile Account Button -->
         <button id="open-account-btn" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-gradient-to-r from-purple-600/30 to-pink-600/30 hover:from-purple-600/45 hover:to-pink-600/45 border border-purple-400/40 text-purple-100 font-bold text-xs sm:text-sm transition-all">
           <i data-lucide="user-check" class="w-4 h-4 text-amber-300 shrink-0"></i>
@@ -561,6 +568,38 @@
     </div>
   </div>
 
+  <!-- WEBSITE ORDERS INBOX MODAL (CHECK, EDIT & SAVE TO HISTORY) -->
+  <div id="web-orders-modal" class="no-print hidden fixed inset-0 z-[88] bg-black/85 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-4">
+    <div class="bg-[#15142d] border border-cyan-400/45 rounded-3xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <!-- Header -->
+      <div class="px-5 py-4 border-b border-white/10 bg-[#1a1838] flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h2 class="text-lg sm:text-xl font-black text-white flex items-center gap-2">
+            <i data-lucide="globe" class="w-5 h-5 text-cyan-400"></i> Website Orders Bill Box
+          </h2>
+          <p class="text-xs text-purple-200/80 truncate">Kisi bhi order par <strong>Open &amp; Edit Bill</strong> dabao → items/discount badlo → <strong>Save Bill</strong> se History mein bhejo</p>
+        </div>
+        <button id="close-web-orders-btn" type="button" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white shrink-0">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Filter Tabs & Refresh -->
+      <div class="px-4 py-2.5 border-b border-white/10 bg-slate-950/60 flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-1.5">
+          <button type="button" data-wo-filter="pending_bill" class="wo-filter-btn px-3 py-1.5 rounded-xl text-xs font-black bg-cyan-400 text-slate-950">New / Unbilled (<span id="wo-unbilled-count">0</span>)</button>
+          <button type="button" data-wo-filter="all" class="wo-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 text-purple-100">All Web (<span id="wo-all-count">0</span>)</button>
+        </div>
+        <button id="wo-refresh-btn" type="button" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-cyan-200 flex items-center gap-1">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh
+        </button>
+      </div>
+
+      <!-- List -->
+      <div id="web-orders-list" class="flex-1 overflow-y-auto p-4 space-y-3"></div>
+    </div>
+  </div>
+
   <!-- HELP MODAL -->
   <div id="help-modal" class="no-print hidden fixed inset-0 z-[85] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-[#15142d] border border-purple-400/40 rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl max-h-[88vh] overflow-y-auto">
@@ -756,9 +795,14 @@
       activeSlotId: 'T1',
       editingHistoryId: null, // if non-null, we are editing an already-saved bill in history!
       editingDraft: null,
+      activeWebOrderId: null, // if non-null, current table draft came from Website Order Inbox!
       billNoSeq: 1001,
       slots: {},              // { T1: {...}, ..., PACK: {...} }
       history: [],
+      webOrders: [],
+      woFilter: 'pending_bill',
+      deletedWebOrderIds: [],
+      billedWebOrderIds: [],
       paperCols: 32,
       kotMode: false,
       mobileView: 'menu',
@@ -852,6 +896,8 @@
           const parsed = JSON.parse(raw);
           pos.billNoSeq = Math.max(1001, parseInt(parsed.billNoSeq, 10) || 1001);
           if (Array.isArray(parsed.history)) pos.history = parsed.history;
+          if (Array.isArray(parsed.deletedWebOrderIds)) pos.deletedWebOrderIds = parsed.deletedWebOrderIds;
+          if (Array.isArray(parsed.billedWebOrderIds)) pos.billedWebOrderIds = parsed.billedWebOrderIds;
           if (parsed.slots) {
             SLOTS.forEach((s) => {
               pos.slots[s.id] = Object.assign(makeEmptySlotState(), parsed.slots[s.id] || {});
@@ -868,6 +914,8 @@
         billNoSeq: pos.billNoSeq,
         slots: pos.slots,
         history: pos.history.slice(0, 300),
+        deletedWebOrderIds: pos.deletedWebOrderIds.slice(-300),
+        billedWebOrderIds: pos.billedWebOrderIds.slice(-300),
         updatedAt: Date.now(),
         updatedBy: pos.accountName || 'Staff'
       };
@@ -890,6 +938,143 @@
       }
     }
 
+    function getUnbilledWebOrders() {
+      const delSet = new Set(pos.deletedWebOrderIds || []);
+      const billedSet = new Set(pos.billedWebOrderIds || []);
+      return (pos.webOrders || []).filter((o) => {
+        if (!o || !o.id) return false;
+        if (delSet.has(o.id)) return false;
+        if (billedSet.has(o.id)) return false;
+        const alreadyInHistory = pos.history.some((h) => h.webOrderId === o.id);
+        return !alreadyInHistory;
+      });
+    }
+
+    function updateWebOrdersBadge() {
+      const unbilled = getUnbilledWebOrders();
+      const badge = document.getElementById('web-orders-badge');
+      if (badge) {
+        if (unbilled.length > 0) {
+          badge.textContent = unbilled.length;
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
+      }
+      const ubCount = document.getElementById('wo-unbilled-count');
+      const allCount = document.getElementById('wo-all-count');
+      if (ubCount) ubCount.textContent = unbilled.length;
+      if (allCount) {
+        const delSet = new Set(pos.deletedWebOrderIds || []);
+        allCount.textContent = (pos.webOrders || []).filter((o) => o && !delSet.has(o.id)).length;
+      }
+    }
+
+    function renderWebOrdersModal() {
+      updateWebOrdersBadge();
+      const list = document.getElementById('web-orders-list');
+      if (!list) return;
+      const delSet = new Set(pos.deletedWebOrderIds || []);
+      const billedSet = new Set(pos.billedWebOrderIds || []);
+      const rows = pos.woFilter === 'all'
+        ? (pos.webOrders || []).filter((o) => o && !delSet.has(o.id))
+        : getUnbilledWebOrders();
+
+      if (rows.length === 0) {
+        list.innerHTML = `<div class="text-center py-12 text-sm text-purple-200/70">Abhi koi naya Website Order nahi hai.<br><span class="text-xs text-slate-400">Customer ya Staff website se order karega toh yahan turant dikhega!</span></div>`;
+        return;
+      }
+
+      list.innerHTML = rows.map((ord) => {
+        const isDone = ord.status === 'completed';
+        const isBilled = billedSet.has(ord.id) || pos.history.some((h) => h.webOrderId === ord.id);
+        const statusCls = isDone
+          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+          : ord.status === 'accepted'
+            ? 'bg-sky-500/20 text-sky-300 border-sky-400/40'
+            : 'bg-amber-400/20 text-amber-300 border-amber-400/40';
+        const statusLabel = isDone ? 'Completed' : (ord.status === 'accepted' ? 'Accepted' : 'Pending');
+        const items = Array.isArray(ord.items) ? ord.items : [];
+        const itemsPreview = items.map((it) => `
+          <div class="flex items-center justify-between text-xs text-purple-100 py-0.5">
+            <span class="truncate">${it.name} <span class="text-slate-400">(${it.variant || 'Std'})</span> × ${it.qty || 1}</span>
+            <span class="font-bold text-amber-300 shrink-0">₹${(Number(it.price) || 0) * (Number(it.qty) || 1)}</span>
+          </div>`).join('');
+        const timeStr = (ord.completedAt || ord.updatedAt || ord.createdAt)
+          ? new Date(ord.completedAt || ord.updatedAt || ord.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+          : '';
+
+        return `
+          <div class="rounded-2xl bg-slate-950/90 border border-cyan-400/30 p-3.5 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="font-receipt text-sm font-black text-amber-300">#${ord.id}</span>
+                  <span class="px-2 py-0.5 rounded-md bg-purple-500/30 text-purple-100 text-xs font-extrabold">${ord.table || 'Table'}</span>
+                  <span class="px-2 py-0.5 rounded-full border text-[10px] font-black uppercase ${statusCls}">${statusLabel}</span>
+                  ${isBilled ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black uppercase">Saved in History</span>' : ''}
+                </div>
+                <p class="text-xs text-slate-300 mt-1 truncate">${ord.customerName || 'Guest'}${ord.customerPhone ? ' • ' + ord.customerPhone : ''}${timeStr ? ' • ' + timeStr : ''}</p>
+              </div>
+              <span class="text-lg font-black text-white shrink-0">₹${ord.total || 0}</span>
+            </div>
+
+            <div class="rounded-xl bg-slate-900/90 border border-white/10 px-3 py-2 space-y-0.5">
+              ${itemsPreview || '<p class="text-xs text-slate-400">No items</p>'}
+            </div>
+
+            <div class="flex items-center gap-2 pt-0.5">
+              <button type="button" data-wo-open="${ord.id}" class="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center gap-1.5">
+                <i data-lucide="file-edit" class="w-4 h-4"></i> Open &amp; Edit Bill
+              </button>
+              <button type="button" data-wo-del="${ord.id}" title="Delete Web Order" class="py-2.5 px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 font-bold text-xs flex items-center gap-1">
+                <i data-lucide="trash-2" class="w-4 h-4"></i> Delete
+              </button>
+            </div>
+          </div>`;
+      }).join('');
+
+      if (window.lucide && typeof window.lucide.createIcons === 'function') {
+        window.lucide.createIcons();
+      }
+    }
+
+    function openWebOrderInEditableBill(orderId) {
+      const ord = (pos.webOrders || []).find((o) => o && o.id === orderId);
+      if (!ord) return;
+      const slotId = mapTableNameToSlotId(ord.table);
+      pos.editingHistoryId = null;
+      pos.editingDraft = null;
+      pos.activeSlotId = slotId;
+      pos.activeWebOrderId = ord.id;
+
+      const items = (ord.items || []).map((it) => ({
+        key: it.key || `${it.id || it.name}__${it.variant || 'Std'}`,
+        name: it.name,
+        variant: it.variant || 'Regular',
+        price: Number(it.price) || 0,
+        qty: Number(it.qty) || 1
+      }));
+
+      pos.slots[slotId] = Object.assign(makeEmptySlotState(), {
+        custName: ord.customerName || '',
+        custPhone: ord.customerPhone || '',
+        discount: 0,
+        discountMode: 'flat',
+        gst: 0,
+        extra: 0,
+        paymentMode: 'Cash',
+        items
+      });
+
+      document.getElementById('web-orders-modal').classList.add('hidden');
+      syncInputsFromActiveBill();
+      renderAll();
+      switchRightPanel('bill');
+      if (window.innerWidth < 1024) setMobileView('bill');
+      toast(`Opened #${ord.id} (${getSlotMeta(slotId).label}) — edit items/bill & tap Save Bill!`);
+    }
+
     async function syncCompletedWebOrders(silent = true) {
       if (!pos.cloudUrl || !pos.accountMobile) return 0;
       try {
@@ -897,64 +1082,23 @@
         const res = await fetch(`${cleanUrl}/pizza_franky_live_orders.json`);
         if (!res.ok) return 0;
         const data = await res.json();
-        if (!data || typeof data !== 'object') return 0;
+        const prevUnbilledIds = new Set(getUnbilledWebOrders().map((o) => o.id));
+        const list = data && typeof data === 'object' ? Object.values(data).filter((o) => o && o.id) : [];
+        list.sort((a, b) => (b.completedAt || b.updatedAt || b.createdAt || 0) - (a.completedAt || a.updatedAt || a.createdAt || 0));
+        pos.webOrders = list;
 
-        const webOrders = Object.values(data).filter((o) => o && o.status === 'completed');
-        let importedCount = 0;
-
-        webOrders.forEach((ord) => {
-          const alreadyExists = pos.history.some((b) => b.webOrderId === ord.id);
-          if (alreadyExists) return;
-          const items = (ord.items || []).map((it) => ({
-            key: it.key || `${it.id}__${it.variant}`,
-            name: it.name,
-            variant: it.variant || 'Regular',
-            price: Number(it.price) || 0,
-            qty: Number(it.qty) || 1
-          }));
-          const subtotal = items.reduce((s, it) => s + it.price * it.qty, 0);
-          const dateStr = ord.completedAt || ord.updatedAt || ord.createdAt
-            ? new Date(ord.completedAt || ord.updatedAt || ord.createdAt).toLocaleString('en-IN', {
-                day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
-              })
-            : formatNow();
-
-          const billRecord = {
-            id: 'WEB-' + ord.id,
-            webOrderId: ord.id,
-            fromWebsite: true,
-            billNo: ord.id,
-            date: dateStr,
-            slotId: mapTableNameToSlotId(ord.table),
-            custName: ord.customerName || 'Web Guest',
-            custPhone: ord.customerPhone || '',
-            paymentMode: 'UPI/Cash',
-            discount: 0,
-            gstPct: 0,
-            extra: 0,
-            items,
-            totals: {
-              subtotal,
-              discount: 0,
-              gstAmt: 0,
-              extra: 0,
-              grandTotal: subtotal
-            },
-            note: ord.note || ''
-          };
-          pos.history.unshift(billRecord);
-          importedCount += 1;
-        });
-
-        if (importedCount > 0) {
-          pos.history.sort((a, b) => (b.id || '').localeCompare(a.id || ''));
-          await persistAccount(true);
-          renderAll();
-          toast(`🌐 ${importedCount} completed website order bill${importedCount > 1 ? 's' : ''} added to POS History!`);
-        } else if (!silent) {
-          toast('Sabhi completed website orders already POS mein hain ✓');
+        const nowUnbilled = getUnbilledWebOrders();
+        const brandNewCount = nowUnbilled.filter((o) => !prevUnbilledIds.has(o.id)).length;
+        updateWebOrdersBadge();
+        if (!document.getElementById('web-orders-modal').classList.contains('hidden')) {
+          renderWebOrdersModal();
         }
-        return importedCount;
+        if (brandNewCount > 0 && silent) {
+          toast(`🌐 ${brandNewCount} new Website Order ready! Tap "Web Orders" icon to check & edit bill.`);
+        } else if (!silent) {
+          toast(`Loaded ${nowUnbilled.length} unbilled website orders!`);
+        }
+        return brandNewCount;
       } catch (e) {
         return 0;
       }
@@ -975,6 +1119,8 @@
         if (data && typeof data === 'object') {
           pos.billNoSeq = Math.max(pos.billNoSeq, parseInt(data.billNoSeq, 10) || 1001);
           if (Array.isArray(data.history)) pos.history = data.history;
+          if (Array.isArray(data.deletedWebOrderIds)) pos.deletedWebOrderIds = data.deletedWebOrderIds;
+          if (Array.isArray(data.billedWebOrderIds)) pos.billedWebOrderIds = data.billedWebOrderIds;
           if (data.slots && !pos.editingHistoryId) {
             SLOTS.forEach((s) => {
               pos.slots[s.id] = Object.assign(makeEmptySlotState(), data.slots[s.id] || {});
@@ -1534,8 +1680,8 @@
               <button type="button" data-reprint-idx="${idx}" title="Reprint 2-inch Bill" class="py-1.5 px-3 rounded-lg bg-blue-600/25 hover:bg-blue-600/40 text-cyan-200 font-bold text-xs flex items-center gap-1">
                 <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print
               </button>
-              <button type="button" data-del-idx="${idx}" title="Delete Bill" class="p-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-300">
-                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              <button type="button" data-del-idx="${idx}" title="Delete Bill" class="py-1.5 px-2.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/35 text-rose-200 text-xs font-bold flex items-center gap-1">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Del
               </button>
             </div>
           </div>
@@ -1647,6 +1793,8 @@
         const updatedRecord = {
           id: pos.editingDraft.id,
           billNo: pos.editingDraft.billNo,
+          webOrderId: pos.editingDraft.webOrderId || null,
+          fromWebsite: Boolean(pos.editingDraft.fromWebsite),
           slotId: pos.editingDraft.slotId,
           date: pos.editingDraft.date,
           updatedDate: formatNow(),
@@ -1691,10 +1839,19 @@
         totals: calcTotalsFor(b)
       };
 
+      if (pos.activeWebOrderId) {
+        record.webOrderId = pos.activeWebOrderId;
+        record.fromWebsite = true;
+        if (!pos.billedWebOrderIds.includes(pos.activeWebOrderId)) {
+          pos.billedWebOrderIds.push(pos.activeWebOrderId);
+        }
+        pos.activeWebOrderId = null;
+      }
       pos.history.unshift(record);
       pos.billNoSeq += 1;
       pos.slots[slotId] = makeEmptySlotState();
       document.getElementById('cash-received').value = '';
+      updateWebOrdersBadge();
       persistAccount(true);
       syncInputsFromActiveBill();
       renderAll();
@@ -1739,6 +1896,7 @@
       if (!btn) return;
       pos.editingHistoryId = null;
       pos.editingDraft = null;
+      pos.activeWebOrderId = null;
       pos.activeSlotId = btn.dataset.slotId;
       syncInputsFromActiveBill();
       renderAll();
@@ -1874,6 +2032,52 @@
       renderPosAdminTeam();
       await pullFromCloud(false);
       toast(`Welcome ${matched.name}! All restaurant bills synced.`);
+    });
+
+
+    // Dedicated Website Orders Inbox Modal Events
+    document.getElementById('open-web-orders-btn').addEventListener('click', async () => {
+      if (!pos.accountMobile) {
+        showLoginGateUI();
+        return;
+      }
+      document.getElementById('web-orders-modal').classList.remove('hidden');
+      renderWebOrdersModal();
+      await syncCompletedWebOrders(true);
+      renderWebOrdersModal();
+    });
+    document.getElementById('close-web-orders-btn').addEventListener('click', () => {
+      document.getElementById('web-orders-modal').classList.add('hidden');
+    });
+    document.getElementById('wo-refresh-btn').addEventListener('click', async () => {
+      await syncCompletedWebOrders(false);
+      renderWebOrdersModal();
+    });
+    document.querySelectorAll('.wo-filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pos.woFilter = btn.dataset.woFilter;
+        document.querySelectorAll('.wo-filter-btn').forEach((b) => {
+          b.className = b.dataset.woFilter === pos.woFilter
+            ? 'wo-filter-btn px-3 py-1.5 rounded-xl text-xs font-black bg-cyan-400 text-slate-950'
+            : 'wo-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 text-purple-100';
+        });
+        renderWebOrdersModal();
+      });
+    });
+    document.getElementById('web-orders-list').addEventListener('click', (e) => {
+      const openBtn = e.target.closest('button[data-wo-open]');
+      const delBtn = e.target.closest('button[data-wo-del]');
+      if (openBtn) {
+        openWebOrderInEditableBill(openBtn.dataset.woOpen);
+      } else if (delBtn) {
+        const oid = delBtn.dataset.woDel;
+        if (oid && !pos.deletedWebOrderIds.includes(oid)) {
+          pos.deletedWebOrderIds.push(oid);
+        }
+        persistAccount(true);
+        renderWebOrdersModal();
+        toast('Website order removed from POS inbox ✓');
+      }
     });
 
     // Account & Cloud Sync Modal
@@ -2215,10 +2419,22 @@
         if (pos.btChar) writeEscPosBluetooth(buildEscPosBytes(false, bill));
         else printSystem58mm(false, bill);
       } else if (delBtn) {
-        pos.history.splice(Number(delBtn.dataset.delIdx), 1);
+        const idx = Number(delBtn.dataset.delIdx);
+        const targetBill = pos.history[idx];
+        if (!targetBill) return;
+        if (targetBill.webOrderId && !pos.deletedWebOrderIds.includes(targetBill.webOrderId)) {
+          pos.deletedWebOrderIds.push(targetBill.webOrderId);
+        }
+        pos.history.splice(idx, 1);
+        if (pos.editingHistoryId === targetBill.id) {
+          pos.editingHistoryId = null;
+          pos.editingDraft = null;
+        }
+        updateWebOrdersBadge();
         persistAccount(true);
+        syncInputsFromActiveBill();
         renderAll();
-        toast('Saved bill deleted');
+        toast('Saved bill permanently deleted ✓');
       }
     });
 
